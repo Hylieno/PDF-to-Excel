@@ -23,10 +23,10 @@ jobs:
       matrix:
         python: ['3.11', '3.12']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Configuration temporaire et vérifications statiques
@@ -56,7 +56,23 @@ jobs:
           echo "::add-mask::$APP_PASSWORD"
           echo "APP_PASSWORD=$APP_PASSWORD" >> "$GITHUB_ENV"
           docker run -d --name grille-ci --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges -v grille-data:/data -p 127.0.0.1:8000:8000 -e APP_PASSWORD grille-ci
-          curl --retry 12 --retry-connrefused --retry-delay 1 --fail --silent --show-error -u "admin:$APP_PASSWORD" http://127.0.0.1:8000/ -o /dev/null
+      - name: Attendre une réponse HTTP authentifiée de Gunicorn
+        run: |
+          end=$((SECONDS + 45))
+          while (( SECONDS < end )); do
+            if [[ $(docker inspect -f '{{.State.Running}}' grille-ci) != true ]]; then
+              echo '::error::Le conteneur Gunicorn est arrêté.'
+              exit 1
+            fi
+            if status=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -u "admin:$APP_PASSWORD" http://127.0.0.1:8000/); then
+              if [[ $status == 200 ]]; then exit 0; fi
+              echo "::error::Réponse HTTP inattendue : $status"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo '::error::Gunicorn ne répond pas après 45 secondes.'
+          exit 1
       - name: Import, prévisualisation, téléchargement et suppression dans Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
