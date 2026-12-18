@@ -1,0 +1,14 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+instance/
+*.sqlite*
+*.pdf
+*.xlsx
+*.csv
+*.zip
+*.log
+.DS_Store

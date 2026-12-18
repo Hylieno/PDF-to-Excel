@@ -1,0 +1,89 @@
+name: Tests PDF et interface
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} - extraction, API et sécurité
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Installer les dépendances sur le runner
+        run: python -m pip install -r requirements.txt
+      - name: Tests unitaires et HTTP sur PDF synthétique
+        run: sh scripts/check.sh
+  browser:
+    name: Docker, Gunicorn, Caddy et Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Configuration temporaire et vérifications statiques
+        run: |
+          node --check static/app.js
+          for script in scripts/*.sh; do sh -n "$script"; done
+          sh scripts/configure.sh pdf.example.org
+          docker compose config --quiet
+          docker compose run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Construire l’image et lancer Gunicorn sur la boucle locale
+        run: |
+          docker build --progress=plain -t grille-ci .
+          export APP_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$APP_PASSWORD"
+          echo "APP_PASSWORD=$APP_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d --name grille-ci --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges -v grille-data:/data -p 127.0.0.1:8000:8000 -e APP_PASSWORD grille-ci
+      - name: Attendre une réponse HTTP authentifiée de Gunicorn
+        run: |
+          end=$((SECONDS + 45))
+          while (( SECONDS < end )); do
+            if [[ $(docker inspect -f '{{.State.Running}}' grille-ci) != true ]]; then
+              echo '::error::Le conteneur Gunicorn est arrêté.'
+              exit 1
+            fi
+            if status=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -u "admin:$APP_PASSWORD" http://127.0.0.1:8000/); then
+              if [[ $status == 200 ]]; then exit 0; fi
+              echo "::error::Réponse HTTP inattendue : $status"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo '::error::Gunicorn ne répond pas après 45 secondes.'
+          exit 1
+      - name: Import, prévisualisation, téléchargement et suppression dans Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/python" -m pip install 'playwright>=1.50,<2'
+          "$RUNNER_TEMP/browser/bin/python" -m tests.browser
+      - name: Journaux Gunicorn en cas d'échec
+        if: failure()
+        run: docker logs grille-ci || true
+      - name: Supprimer les ressources de test
+        if: always()
+        run: |
+          docker rm -f grille-ci || true
+          docker volume rm grille-data || true
+          rm -f .env
