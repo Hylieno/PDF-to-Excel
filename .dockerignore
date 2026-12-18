@@ -1,0 +1,13 @@
+*
+!requirements.txt
+!app.py
+!tables/
+!tables/**
+!static/
+!static/**
+!templates/
+!templates/**
+!tests/
+!tests/**
+**/__pycache__
+**/*.pdf

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grille · PDF vers Excel</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar"><strong><span class="logo" aria-hidden="true">⊞</span> Grille</strong><span class="badge">Espace privé</span></div></header>
+<main class="wrap">
+  <p class="kicker">PDF &nbsp; / &nbsp; EXCEL · CSV · JSON</p>
+  <h1>Extraire les tableaux<br>de votre PDF<span>.</span></h1>
+  <p class="lead">Importez un PDF avec du texte sélectionnable. Vérifiez les colonnes avant de télécharger vos données.</p>
+  <form id="upload" class="card" enctype="multipart/form-data" method="post" action="/api/extractions">
+    <label id="drop" for="file">
+      <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true"><path d="M22 29V7m-8 8 8-8 8 8M6 25v9q0 3 4 3h24q4 0 4-3v-9" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <strong id="filename">Glissez un PDF ici ou cliquez pour parcourir</strong>
+      <small>Un fichier · 10 Mio · 100 pages maximum</small>
+      <input required type="file" id="file" name="file" accept="application/pdf,.pdf">
+    </label>
+    <div class="controls"><label for="mode">Détection<select name="mode" id="mode"><option value="auto">Automatique</option><option value="lines">Bordures tracées</option><option value="text">Texte aligné sans bordures</option></select></label><button id="submit">Extraire les tableaux →</button></div>
+  </form>
+  <small>PDF non archivé · Résultats disponibles pendant 1 heure · Sans OCR</small>
+  <noscript>Activez JavaScript pour envoyer un document.</noscript>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="issues" hidden><h2>Points à vérifier</h2><ul></ul></section>
+  <section id="results" hidden>
+    <h2 id="count"></h2><div id="downloads" class="actions"></div>
+    <p class="note">Aperçu limité à 5 lignes, 8 colonnes et 120 caractères par cellule. Les exports contiennent les données complètes validées.</p>
+    <div id="tables"></div><button type="button" id="delete">Supprimer ces résultats du serveur</button>
+  </section>
+</main>
+</body></html>
