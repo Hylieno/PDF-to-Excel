@@ -23,6 +23,71 @@ function link(label, path) {
   a.href = path; a.download = '';
   return a;
 }
+// Lire uniquement le CSV individuel (toutes les cellules sont entre guillemets).
+// Conserver la protection anti-formule appliquée par le serveur.
+function toTSV(csv, table) {
+  const field = /"((?:[^"]|"")*)"(;|\r?\n|$)/y;
+  const lines = [];
+  let row = [], offset = csv.startsWith('\uFEFF') ? 1 : 0;
+  while (offset < csv.length) {
+    field.lastIndex = offset;
+    const match = field.exec(csv);
+    if (!match) throw new Error('CSV invalide');
+    offset = field.lastIndex;
+    const value = match[1];
+    row.push(/["\t\r\n]/.test(value) ? `"${value}"` : value);
+    if (match[2] !== ';') {
+      if (row.length !== table.width) throw new Error('Colonnes manquantes');
+      lines.push(row.join('\t'));
+      row = [];
+    }
+  }
+  if (row.length || lines.length !== table.height) throw new Error('Tableau incomplet');
+  return lines.join('\n');
+}
+function tableActions(t, feedback) {
+  const actions = node('div'), copy = node('button', 'Copier');
+  actions.className = 'row';
+  copy.type = 'button';
+  copy.setAttribute('aria-label', `Copier le tableau ${t.id}`);
+  copy.onclick = async () => {
+    if (!navigator.clipboard) {
+      feedback.textContent = 'Presse-papiers indisponible. Utilisez HTTPS ou téléchargez le CSV.';
+      return;
+    }
+    copy.disabled = true;
+    feedback.textContent = 'Copie en cours…';
+    let reason = '';
+    async function load() {
+      try {
+        const res = await fetch(t.csv, {cache: 'no-store'});
+        if (res.status === 404) reason = 'Résultat expiré ou supprimé. Relancez l’extraction.';
+        if (!res.ok) throw new Error();
+        const text = toTSV(await res.text(), t);
+        if (!copy.isConnected) throw new Error();
+        return text;
+      } catch (error) {
+        reason ||= 'Tableau indisponible. Réessayez ou téléchargez le CSV.';
+        throw error;
+      }
+    }
+    try {
+      // Démarrer l’écriture pendant le clic, y compris sur Safari.
+      if (window.ClipboardItem && navigator.clipboard.write) {
+        const blob = load().then(text => new Blob([text], {type: 'text/plain'}));
+        blob.catch(() => {}); // Le navigateur peut refuser avant la fin du transfert.
+        await navigator.clipboard.write([new ClipboardItem({'text/plain': blob})]);
+      } else {
+        await navigator.clipboard.writeText(await load());
+      }
+      feedback.textContent = `Tableau ${t.id} copié · ${t.height} lignes × ${t.width} colonnes`;
+    } catch {
+      feedback.textContent = reason || 'Copie refusée. Autorisez le presse-papiers ou téléchargez le CSV.';
+    } finally { copy.disabled = false; }
+  };
+  actions.append(copy, link('CSV ↓', t.csv));
+  return actions;
+}
 function draw(data) {
   for (const item of data.issues || []) {
     $('issues').hidden = false;
@@ -42,7 +107,9 @@ function draw(data) {
     card.className = 'card'; title.className = 'row';
     const method = t.method === 'text' ? 'texte aligné, à vérifier' : 'bordures';
     meta.append(node('h3', `Tableau ${t.id} · Page ${t.page} · Zone ${t.candidate}`), node('small', `${t.height} lignes × ${t.width} colonnes · ${method}`));
-    title.append(meta, link('CSV ↓', t.csv));
+    const feedback = node('small');
+    feedback.setAttribute('role', 'status');
+    title.append(meta, tableActions(t, feedback));
     const grid = node('div'), table = node('table');
     grid.className = 'grid'; grid.tabIndex = 0;
     table.setAttribute('aria-label', `Aperçu du tableau ${t.id}`);
@@ -51,7 +118,7 @@ function draw(data) {
       for (const cell of row) tr.append(node('td', cell));
       table.append(tr);
     }
-    grid.append(table); card.append(title, grid); $('tables').append(card);
+    grid.append(table); card.append(title, feedback, grid); $('tables').append(card);
   }
 }
 file.onchange = () => {
